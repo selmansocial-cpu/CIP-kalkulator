@@ -182,6 +182,21 @@
   .export { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line-strong); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .export .say-note { flex: 1 1 220px; }
   .print-only { display: none; }
+  .voice { border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 12px 14px; margin-bottom: 22px; }
+  .voice-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .voice-status { font-size: 0.86rem; color: var(--accent-ink); flex: 1 1 180px; min-width: 0; }
+  .btn.listening { background: var(--warn); color: #FFFFFF; }
+  @media (prefers-reduced-motion: no-preference) { .btn.listening { animation: voicePulse 1.2s ease-in-out infinite; } }
+  @keyframes voicePulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(166, 59, 30, 0.45); } 50% { box-shadow: 0 0 0 6px rgba(166, 59, 30, 0); } }
+  .voice-hint { font-size: 0.8rem; color: var(--ink-soft); margin: 8px 0 0; }
+  .voice-out { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-strong); font-size: 0.86rem; }
+  .voice-out p { margin: 0 0 6px; }
+  .voice-heard { color: var(--ink-soft); font-style: italic; overflow-wrap: anywhere; }
+  .voice-setlist { color: var(--accent-ink); font-weight: 600; }
+  .voice-notes { margin: 0 0 6px; padding-left: 18px; color: var(--warn); }
+  .voice-check { color: var(--ink); }
+  input.voice-set { outline: 3px solid var(--brand-yellow); outline-offset: 1px; }
+  @media print { input.voice-set { outline: none; } }
   @media print {
     :root, :root:not([data-theme="light"]), :root[data-theme="dark"] {
       --bg: #FFFFFF; --panel: #FFFFFF; --ink: #1C2530; --ink-soft: #5C6779; --ink-faint: #8B94A3;
@@ -242,6 +257,24 @@
 
     <section class="panel">
       <h2>Unesi podatke</h2>
+
+      <div class="voice no-print" id="voiceBox">
+        <div class="voice-row">
+          <button type="button" class="btn" id="voiceBtn">🎤 Izgovori podatke</button>
+          <span class="voice-status" id="voiceStatus" aria-live="polite"></span>
+        </div>
+        <p class="voice-hint" id="voiceHint">Npr. „Kupac mjesečno kupuje za tisuću eura, redovna cijena sto eura, marža dvadeset posto, popust dva eura.“ Za drugi proizvod dodaj „Cross Sale“ pa naziv, cijenu i maržu. Govori kad si sam, ne pred kupcem.</p>
+        <p class="voice-hint" id="voiceNoSupport" style="display:none;">Glasovni unos radi u Chromeu (Android, računalo), Safariju (iPhone) i Samsung Internetu. U ovom pregledniku upiši podatke ručno.</p>
+        <div class="voice-out" id="voiceOut" style="display:none;" aria-live="polite">
+          <p class="voice-heard" id="voiceHeard"></p>
+          <p class="voice-setlist" id="voiceSet"></p>
+          <p class="voice-setlist" id="voiceProd"></p>
+          <ul class="voice-notes" id="voiceNotes"></ul>
+          <p class="voice-check" id="voiceCheck">Provjeri žuto označena polja prije razgovora s kupcom.</p>
+          <button type="button" class="btn-link" id="voiceToResult">Pogledaj rezultat ↓</button>
+        </div>
+      </div>
+
 
       <div class="field">
         <div class="field-head">
@@ -341,6 +374,22 @@
 
       <h2 class="sec">Cross Sale s drugim proizvodom <span class="optional-tag">(nije obavezno)</span></h2>
       <p class="sec-intro">Ako popust nadoknađuješ većom kupnjom drugog ili novog proizvoda, unesi njegovu cijenu i maržu. Cijena i marža moraju biti za istu jedinicu (komad, kg ili l). Možeš dodati do 10 proizvoda; svaki od njih zasebno nadoknađuje izgubljenu maržu, pa kupcu nudiš jedan od njih.</p>
+
+      <div class="voice no-print" id="xvoiceBox">
+        <div class="voice-row">
+          <button type="button" class="btn" id="xvoiceBtn">🎤 Izgovori proizvode</button>
+          <span class="voice-status" id="xvoiceStatus" aria-live="polite"></span>
+        </div>
+        <p class="voice-hint">Npr. „Coca-Cola, cijena dva eura, marža dvadeset posto. Sljedeći proizvod Fanta, cijena tri eura po kili, marža trideset posto.“ Za svaki proizvod reci naziv pa cijenu i maržu. Ako izgovoriš naziv koji je već upisan, mijenjaš taj proizvod.</p>
+        <div class="voice-out" id="xvoiceOut" style="display:none;" aria-live="polite">
+          <p class="voice-heard" id="xvoiceHeard"></p>
+          <p class="voice-setlist" id="xvoiceSet"></p>
+          <p class="voice-setlist" id="xvoiceProd"></p>
+          <ul class="voice-notes" id="xvoiceNotes"></ul>
+          <p class="voice-check" id="xvoiceCheck">Provjeri žuto označena polja prije razgovora s kupcom.</p>
+          <button type="button" class="btn-link" id="xvoiceToResult">Pogledaj rezultat ↓</button>
+        </div>
+      </div>
 
       <div id="prodList"></div>
       <button type="button" class="btn-add" id="addProd">+ Dodaj još jedan proizvod</button>
@@ -1019,6 +1068,541 @@
     sayBox.style.display = (sayMain || compInfo) ? '' : 'none';
     currentSay = [sayMain, compInfo ? compInfo.say : ''].filter(Boolean).join(' ');
   }
+
+  // ---- Voice input: turns a Croatian sentence into calculator values (no network, pure text rules) ----
+  // Numbers may come as digits ("1.000", "2,5", "20 %") or as words ("tisuću dvjesto", "dva i pol").
+  // Each value is taken from the keyword it follows ("marža 20 posto"); if nothing follows the keyword,
+  // the number right before it is used ("20 posto marža"). Units decide where a number may go.
+  const VX = (() => {
+    const strip = w => w.replace(/[čć]/g, 'c').replace(/š/g, 's').replace(/ž/g, 'z').replace(/đ/g, 'd');
+    const NUM = Object.create(null);
+    const add = (v, ...ws) => ws.forEach(w => { NUM[w] = v; });
+    add(0, 'nula'); add(1, 'jedan', 'jedna', 'jedno', 'jednu', 'jednog', 'jedne'); add(2, 'dva', 'dvije', 'dvaju', 'dvoje');
+    add(3, 'tri', 'troje'); add(4, 'četiri', 'cetiri'); add(5, 'pet'); add(6, 'šest', 'sest'); add(7, 'sedam'); add(8, 'osam'); add(9, 'devet');
+    add(10, 'deset'); add(11, 'jedanaest'); add(12, 'dvanaest'); add(13, 'trinaest'); add(14, 'četrnaest', 'cetrnaest'); add(15, 'petnaest');
+    add(16, 'šesnaest', 'sesnaest'); add(17, 'sedamnaest'); add(18, 'osamnaest'); add(19, 'devetnaest');
+    add(20, 'dvadeset'); add(30, 'trideset'); add(40, 'četrdeset', 'cetrdeset'); add(50, 'pedeset'); add(60, 'šezdeset', 'sezdeset');
+    add(70, 'sedamdeset'); add(80, 'osamdeset'); add(90, 'devedeset');
+    add(100, 'sto', 'stotinu', 'stotina', 'stotine'); add(200, 'dvjesto', 'dvijesto', 'dvjesta', 'dvjeste'); add(300, 'tristo', 'trista');
+    add(400, 'četiristo', 'cetiristo'); add(500, 'petsto'); add(600, 'šesto', 'šeststo', 'seststo'); add(700, 'sedamsto'); add(800, 'osamsto'); add(900, 'devetsto');
+    const THOUSAND = ['tisuću', 'tisuća', 'tisuće', 'tisucu', 'tisuca', 'tisuce', 'hiljadu', 'hiljada', 'hiljade'];
+    const MILLION = ['milijun', 'milijuna', 'milion', 'miliona'];
+    const DEC = ['zarez', 'cijela', 'cijelih', 'cijelo', 'točka', 'tocka'];
+    const HALF = ['pol', 'pola'];
+    const UNITS = [
+      ['eur', 1, /^(eur|eura|euro|eure|euri|eurica)$/],
+      ['eur', 0.01, /^(cent|centa|centi|lipa|lipe)$/],
+      ['pct', 1, /^(posto|posta|postot\w*|procen\w*|pct)$/],
+      ['kom', 1, /^(kom|komad|komada|komadu|komadi|komade|komadica)$/],
+      ['kg', 1, /^(kg|kila|kile|kilu|kili|kilo|kilogram\w*)$/],
+      ['kg', 0.001, /^(g|gr|gram|grama|grami)$/],
+      ['l', 1, /^(l|lit|litar|litra|litre|litru|litara|litri)$/],
+      ['l', 0.001, /^(ml|mililit\w*)$/],
+      ['l', 0.1, /^(dl|decilit\w*)$/]
+    ];
+    const CENTS = /^(cent|centa|centi|lipa|lipe)$/;
+    const CORRECT = /^(ne|zapravo|odnosno|ispravak|tocnije|mislim)$/;
+    // field, unit rule, patterns (each pattern = one regex per word); longer patterns are tried first
+    const FIELDS = {
+      ignore:   { units: ['eur', 'pct', 'none'], pats: [[/^cip$/, /^(marz|margin)/]] },
+      fixed:    { units: ['eur', 'none'], pats: [[/^cip$/, /^(cijen|cjen(a|u|e|om)$)/], [/^fiksn/, /^(cijen|cjen(a|u|e|om)$)/], [/^nov(a|u|e)$/, /^(cijen|cjen(a|u|e|om)$)/], [/^ponuden/, /^(cijen|cjen(a|u|e|om)$)/], [/^cip$/], [/^fiksn/]] },
+      markup:   { units: ['pct', 'none'], pats: [[/^mark$/, /^(up|ap|apa)$/], [/^(markup|markap|mark-up)/]] },
+      price:    { units: ['eur', 'none'], pats: [[/^redovn/, /^(cijen|cjen(a|u|e|om)$)/], [/^(cijen|cjen(a|u|e|om)$)/], [/^(kosta|kostaju)$/], [/^redovn/]] },
+      margin:   { units: ['pct', 'eur', 'none'], pats: [[/^(marz|margin)/]] },
+      discount: { units: ['pct', 'eur', 'none'], pats: [[/^(popust|rabat|snizenj|snizen)/]] },
+      weight:   { units: ['kg', 'l', 'none'], pats: [[/^(komad|boca|limenka|kanta|vreca|vrecica|paket|kutija|kanister|pakiranje)$/, /^(ima|je|tezi|od)$/], [/^(tezin|tezi$|tezak$|teska$|tesko$|volumen|zapremin|zapremnin|pakiranj|pakovanj)/]] },
+      spend:    { units: ['eur', 'kom', 'kg', 'l', 'none'], pats: [[/^(kupuj|kupi$|kupnj|kupovin|potrosnj|trosi$|promet|mjesecn|narucuj|uzima)/]] }
+    };
+    const PATS = [];
+    Object.keys(FIELDS).forEach(f => FIELDS[f].pats.forEach(p => PATS.push({ f: f, p: p })));
+    PATS.sort((a, b) => b.p.length - a.p.length);
+
+    function tokenize(text) {
+      let s = String(text || '').normalize('NFC');
+      s = s.replace(/%/g, ' posto ').replace(/€/g, ' eura ');
+      let prev;
+      // thousands written with spaces: "2 500" (always with a non-breaking space, with a plain space only right before a unit)
+      s = s.replace(/(^|[^\d.,])(\d{1,3}(?:[  ]\d{3})+)(?!\d)/g, (m, p, n) => p + n.replace(/[  ]/g, ''));
+      s = s.replace(/(^|[^\d.,])(\d{1,3}(?: \d{3})+)(?=\s*(?:eura?|euro|eur|kom|komada|kg|kila|kilograma|l|litara|litre)\b)/gi, (m, p, n) => p + n.replace(/ /g, ''));
+      do { prev = s; s = s.replace(/(\d)\.(\d{3})(?!\d)/, '$1$2'); } while (s !== prev);   // 1.000 -> 1000 (Croatian thousands)
+      s = s.replace(/(\d),(\d)/g, '$1\u0001$2').replace(/(\d)\.(\d)/g, '$1\u0001$2');    // 2,5 -> 2.5
+      s = s.replace(/[.,;:!?()"'„“”«»…–—\/]/g, ' ').replace(/\u0001/g, '.');
+      s = s.replace(/(^|[^a-zčćžšđ])-/gi, '$1 ').replace(/-(?![a-zčćžšđ])/gi, ' ');      // keep "Coca-Cola", drop other dashes
+      s = s.replace(/(\d)([a-zčćžšđ])/gi, '$1 $2').replace(/([a-zčćžšđ])(\d)/gi, '$1 $2');
+      return s.split(/\s+/).filter(Boolean).map(o => {
+        if (/^\d+(\.\d+)?$/.test(o)) return { n: parseFloat(o), raw: o, src: o.replace('.', ',') };
+        const w = o.toLocaleLowerCase('hr-HR');
+        return { o: o, w: w, k: strip(w) };
+      });
+    }
+    const numWord = t => (t && t.w !== undefined && (t.w in NUM)) ? NUM[t.w] : (t && t.w !== undefined && t.w !== 'sto' && t.w !== 'što' && (t.k in NUM) && t.k !== 'sto' && t.k !== 'sesto') ? NUM[t.k] : null;
+    const isK = (t, list) => t && t.w !== undefined && (list.indexOf(t.w) >= 0 || list.indexOf(t.k) >= 0);
+
+    // Reads one number starting at toks[i]; returns { v, next } or null.
+    function readNumber(toks, i) {
+      let total = 0, cur = 0, any = false, digit = false, j = i, frac = 0;
+      if (isK(toks[i], ['pola'])) return { v: 0.5, next: i + 1 };
+      while (j < toks.length) {
+        const t = toks[j];
+        if (t.n !== undefined) {
+          if (any) break;
+          cur = t.n; any = true; digit = true; j++; continue;
+        }
+        const nv = numWord(t);
+        if (nv !== null) {
+          if (digit) break;
+          if (nv >= 100) {
+            if (any && cur > 0 && cur < 10 && nv === 100) cur = cur * 100;
+            else if (cur % 1000 >= 100) break;
+            else cur += nv;
+          } else if (nv >= 20) {
+            if (cur % 100 >= 10) break;
+            cur += nv;
+          } else if (nv >= 10) {
+            if (cur % 100 !== 0) break;
+            cur += nv;
+          } else {
+            if (any && nv === 0) break;
+            if (cur % 10 !== 0 || (cur % 100 >= 10 && cur % 100 < 20)) break;
+            cur += nv;
+          }
+          any = true; j++; continue;
+        }
+        if (isK(t, THOUSAND) || isK(t, MILLION)) {
+          const mult = isK(t, MILLION) ? 1e6 : 1000;
+          if (total >= mult) break;
+          total += (any ? cur : 1) * mult; cur = 0; any = true; digit = false; j++; continue;
+        }
+        if (any && t.w === 'i') {
+          const nx = toks[j + 1];
+          if (isK(nx, HALF) || (nx && nx.w === 'po' && !(toks[j + 2] && /^(komad|kil|litr|kilogram|cjenik)/.test(toks[j + 2].k)))) { frac = 0.5; j += 2; break; }
+          const nn = numWord(nx);
+          if (!digit && nn !== null && ((cur % 100 >= 20 && cur % 10 === 0 && nn < 10) || (cur > 0 && cur % 100 === 0 && nn < 100) || (cur === 0 && total > 0 && nn < 1000))) { j++; continue; }
+          break;
+        }
+        if (any && isK(t, DEC)) {
+          const nx = toks[j + 1];
+          if (nx && nx.n !== undefined) { frac = parseFloat('0.' + nx.raw.replace('.', '')); j += 2; break; }
+          let k = j + 1, ds = '', allSingle = true;
+          while (k < toks.length && numWord(toks[k]) !== null) { if (numWord(toks[k]) > 9) allSingle = false; k++; }
+          if (k === j + 1) break;
+          if (allSingle) { for (let q = j + 1; q < k; q++) ds += String(numWord(toks[q])); }
+          else { const r = readNumber(toks, j + 1); ds = String(r.v); k = r.next; }
+          frac = parseFloat('0.' + ds); j = k; break;
+        }
+        break;
+      }
+      if (!any) return null;
+      return { v: total + cur + frac, next: j };
+    }
+
+    function numbers(toks) {
+      const out = [];
+      for (let i = 0; i < toks.length;) {
+        const r = readNumber(toks, i);
+        if (r) { out.push({ n: r.v, src: toks.slice(i, r.next).map(t => t.o !== undefined ? t.o : t.src).join(' ') }); i = r.next; } else { out.push(toks[i]); i++; }
+      }
+      return out;
+    }
+
+    function unitAt(toks, k) {
+      const t = toks[k];
+      if (!t || t.w === undefined) return null;
+      for (const u of UNITS) if (u[2].test(t.k)) return { u: u[0], f: u[1] };
+      return null;
+    }
+
+    // a number between "… eura" and one of these words is cents only if that word has its own number after it
+    const KWLIKE = /^(marz|margin|popust|rabat|snizen|cijen|cjen|kupuj|kupnj|mjesecn|markup|mark|cip|fiksn|tezin|tezi|redovn|potrosnj|kosta)/;
+    function candsOf(toks) {
+      const cands = {};
+      toks.forEach((t, k) => {
+        // "euro dvadeset" = 1,20 €
+        if (t.k === 'euro' && !(k > 0 && toks[k - 1].n !== undefined) && toks[k + 1] && toks[k + 1].n !== undefined && Number.isInteger(toks[k + 1].n) &&
+            toks[k + 1].n > 0 && toks[k + 1].n < 100 && !unitAt(toks, k + 2)) { cands[k + 1] = { v: Math.round((1 + toks[k + 1].n / 100) * 1e6) / 1e6, unit: 'eur', last: k + 1 }; return; }
+        if (t.n === undefined || cands[k]) return;
+        let v = t.n, unit = 'none', last = k;
+        const u = unitAt(toks, k + 1);
+        if (u) { unit = u.u; v = v * u.f; last = k + 1; }
+        if (unit === 'eur' && u.f === 1) {
+          let c = last + 1; if (toks[c] && toks[c].w === 'i') c++;
+          const ct = toks[c];
+          if (ct && ct.n !== undefined && toks[c + 1] && CENTS.test(toks[c + 1].k || '')) { v += ct.n / 100; cands[c] = { skip: true }; last = c + 1; }
+          else if (ct && ct.n !== undefined && c === last + 1 && Number.isInteger(ct.n) && ct.n > 0 && ct.n < 100 && Number.isInteger(t.n) && !unitAt(toks, c + 1) &&
+                   !(toks[c + 1] && KWLIKE.test(toks[c + 1].k || '') && !toks.slice(c + 2, c + 6).some(q => q.n !== undefined))) {
+            v += ct.n / 100; cands[c] = { skip: true }; last = c;                                  // "dva eura pedeset"
+          }
+        }
+        cands[k] = { v: Math.round(v * 1e6) / 1e6, unit: unit, last: last };
+      });
+      return cands;
+    }
+
+    function parse(text) {
+      const toks = numbers(tokenize(text));
+      // 1. keywords
+      const ms = [];
+      for (let i = 0; i < toks.length;) {
+        let hit = null;
+        for (const P of PATS) {
+          if (P.p.every((re, q) => toks[i + q] && toks[i + q].k !== undefined && re.test(toks[i + q].k))) { hit = { f: P.f, s: i, e: i + P.p.length }; break; }
+        }
+        // "kupuje 400 eura mjesečno": a trailing "mjesečno" after the amount belongs to the same purchase, it is not a new one
+        if (hit && hit.f === 'spend' && /^mjesecn/.test(toks[i].k) && ms.length && ms[ms.length - 1].f === 'spend' && i > 0 &&
+            (toks[i - 1].n !== undefined || (unitAt(toks, i - 1) && i > 1 && toks[i - 2].n !== undefined))) hit = null;
+        // "cijena pakiranja 35 eura": a package word right after another keyword describes it, it is not the weight
+        if (hit && hit.f === 'weight' && hit.e - hit.s === 1 && /^(pakiranj|pakovanj)/.test(toks[i].k) && ms.length && ms[ms.length - 1].e === i && ms[ms.length - 1].f !== 'weight') hit = null;
+        if (hit) { ms.push(hit); i = hit.e; } else i++;
+      }
+      const merged = [];
+      ms.forEach(m => { const L = merged[merged.length - 1]; if (L && L.f === m.f && L.le === m.s) L.le = m.e; else merged.push({ f: m.f, s: m.s, e: m.e, le: m.e }); });
+      const cands = candsOf(toks);
+      const allowed = (f, k) => cands[k] && !cands[k].skip && FIELDS[f].units.indexOf(cands[k].unit) >= 0;
+      const claimed = {}, fields = {}, notes = [];
+      const take = (m, k) => {
+        claimed[k] = true;
+        if (m.f === 'ignore') { notes.push({ type: 'ignored' }); return; }
+        if (!fields[m.f] || m.s >= fields[m.f].at) fields[m.f] = { v: cands[k].v, unit: cands[k].unit, at: m.s };
+      };
+      // 3a'. "… 20 posto marža, 100 eura redovna cijena": a number said right before a keyword that has nothing after it
+      // belongs to that keyword, as long as the keyword before it still has a number of its own.
+      const endOf = mi => mi + 1 < merged.length ? merged[mi + 1].s : toks.length;
+      const afterC = mi => { const out = []; for (let k = merged[mi].e; k < endOf(mi); k++) if (allowed(merged[mi].f, k)) out.push(k); return out; };
+      const beforeC = mi => {
+        const s0 = merged[mi].s;
+        let k = s0 - 1;
+        if (k >= 0 && toks[k].n === undefined && unitAt(toks, k)) k--;
+        return (k >= 0 && toks[k].n !== undefined && allowed(merged[mi].f, k)) ? k : -1;
+      };
+      merged.forEach((m, mi) => {
+        if (afterC(mi).length) return;
+        const b = beforeC(mi);
+        if (b < 0) return;
+        if (mi > 0) {
+          const prevAfter = afterC(mi - 1).filter(k => k !== b && !claimed[k]);
+          const pb = beforeC(mi - 1);
+          // the earlier keyword's own number before it must not be the only number of the keyword before that
+          const pbFree = pb >= 0 && !(mi > 1 && afterC(mi - 2).length === 1 && afterC(mi - 2)[0] === pb);
+          if (!prevAfter.length && !pbFree) return;
+        }
+        take(m, b); m.done = true;
+      });
+      // 3a. number after the keyword (a correction word like "ne" moves to the next number)
+      const pending = [], nonum = [];
+      merged.forEach((m, mi) => {
+        if (m.done) return;
+        const end = mi + 1 < merged.length ? merged[mi + 1].s : toks.length;
+        const ks = [];
+        let corr = -1;
+        for (let k = m.e; k < end; k++) { if (toks[k].k !== undefined && CORRECT.test(toks[k].k)) corr = k; if (allowed(m.f, k) && !claimed[k]) ks.push(k); }
+        if (ks.length) {
+          const after = corr >= 0 ? ks.filter(k => k > corr) : [];
+          if (after.length) ks.filter(k => k < corr).forEach(k => { claimed[k] = true; });   // the number that was corrected
+          take(m, after.length ? after[0] : ks[0]);
+        } else pending.push(mi);
+      });
+      // 3b. otherwise the closest free number before the keyword
+      pending.forEach(mi => {
+        const m = merged[mi], start = mi > 0 ? merged[mi - 1].le : 0;
+        for (let k = m.s - 1; k >= start; k--) if (allowed(m.f, k) && !claimed[k]) { take(m, k); return; }
+        if (m.f !== 'ignore') nonum.push(m.f);
+      });
+      const loose = [];
+      toks.forEach((t, k) => {
+        if (t.n === undefined || claimed[k] || (cands[k] && cands[k].skip)) return;
+        const nx = toks[k + 1];
+        if (t.n === 1 && nx && /^(komad|komadu|pakiranje|boca|limenka|kanta|vreca|vrecica|paket|kutija|kanister)$/.test(nx.k || '')) return;   // "jedan komad", "jedno pakiranje"
+        loose.push(cands[k]);
+      });
+      nonum.filter((f, i) => !fields[f] && nonum.indexOf(f) === i).forEach(f => notes.push({ type: 'nonum', f: f }));   // a repeated keyword without a number is fine
+      if (loose.length) notes.push({ type: 'loose', list: loose });
+      return { fields: fields, notes: notes };
+    }
+    // "…, popust dva eura. Cross Sale: Coca-Cola …" -> main part and Cross Sale part
+    const CROSS_RE = /(^|[\s,.;:])(cross[\s-]*sal?e|cross[\s-]*sell|kross?[\s-]*se[ji]?l\w*|kroz[\s-]*sejl\w*|krosejl\w*|crossale|drug[aeiou]m?\s+proizvod\w*|dodatn\w*\s+proizvod\w*)(?=$|[\s,.;:])/i;
+    function splitCross(text) {
+      const m = CROSS_RE.exec(String(text || ''));
+      if (!m) return { main: String(text || ''), cross: '' };
+      const at = m.index + m[1].length;
+      return { main: text.slice(0, at), cross: text.slice(at) };
+    }
+
+    const XPATS = [
+      { f: 'sep', p: [/^(cross|kros|kross|kroz)$/, /^(sale|sejl|sel|sell|sejla|seil|sejlom|sejlu)$/] },
+      { f: 'sep', p: [/^(crossale|crosssale|cross-sale|cross-sell|krosejl|krossejl|kros-sejl|crossell|crosssell)$/] },
+      { f: 'sep', p: [/^(drug|dodatn|sljedec|iduc|novi$|nov$|prv|tre|cetvrt|pet$|peti|sest)\w*$/, /^proizvod/] },
+      { f: 'sep', p: [/^proizvod/] },
+      { f: 'price', p: [/^redovn/, /^(cijen|cjen(a|u|e|om)$)/] },
+      { f: 'price', p: [/^(cijen|cjen(a|u|e|om)$)/] },
+      { f: 'price', p: [/^(kosta|kostaju)$/] },
+      { f: 'margin', p: [/^(marz|margin)/] }
+    ].sort((a, b) => b.p.length - a.p.length);
+    const FILLER = /^(i|a|pa|onda|zatim|jos|te|je|su|za|od|to|taj|ta|ovaj|ova|ovo|znaci|recimo|dakle|evo|e|eto|imamo|imam|ima|naziv|nazivom|zove|zovemo|kupcu|mogu|ponuditi|nudim|kao|tu|tako|isto|sa|s|uz|ili|cross|kros|sale|sejl|proizvod\w*|sljedec\w*|iduc\w*|drug\w*|dodatn\w*|prv\w*|trec\w*|cetvrt\w*)$/;
+
+    const NAMEGAP = /^(po|na|kom|komad\w*|kg|kil\w*|kilogram\w*|l|lit\w*|eur\w*|cent\w*|posto|pakiranj\w*|pakovanj\w*|jedinic\w*|cjenik\w*|ne|zapravo|odnosno|ispravak|tocnije|mislim)$/;
+    function parseProducts(text) {
+      const toks = numbers(tokenize(text));
+      const cands = candsOf(toks);
+      const ms = [];
+      for (let i = 0; i < toks.length;) {
+        let hit = null;
+        for (const P of XPATS) {
+          if (P.p.every((re, q) => toks[i + q] && toks[i + q].k !== undefined && re.test(toks[i + q].k))) { hit = { f: P.f, s: i, e: i + P.p.length }; break; }
+        }
+        if (hit) { ms.push(hit); i = hit.e; } else i++;
+      }
+      const prods = [], notes = [];
+      const fresh = () => ({ name: [], price: null, margin: null, unit: null });
+      let cur = fresh(), pending = [], mi = 0;
+      const hasVal = p => p.price !== null || p.margin !== null;
+      const finish = () => { if (hasVal(cur)) prods.push(cur); cur = fresh(); };
+      for (let i = 0; i < toks.length;) {
+        const m = ms[mi] && ms[mi].s === i ? ms[mi] : null;
+        if (!m) { (hasVal(cur) ? pending : cur.name).push(i); i++; continue; }
+        mi++;
+        if (m.f === 'sep') { if (hasVal(cur)) finish(); else cur.name = []; pending = []; i = m.e; continue; }
+        // the same value again, or a name between the values = the next product ("Coca-Cola cijena 2 eura, Fanta marža …")
+        const named = pending.some(q => toks[q].k !== undefined && !FILLER.test(toks[q].k) && !NAMEGAP.test(toks[q].k));
+        if (cur[m.f] !== null || (hasVal(cur) && named)) { const nm = pending; finish(); cur.name = nm; }
+        pending = [];
+        const end = ms[mi] ? ms[mi].s : toks.length;
+        const units = m.f === 'price' ? ['eur', 'none'] : ['pct', 'eur', 'none'];
+        const ks = [];
+        let corr = -1, lastUsed = m.e - 1;
+        for (let k = m.e; k < end; k++) {
+          if (toks[k].k !== undefined && CORRECT.test(toks[k].k)) corr = k;
+          if (cands[k] && !cands[k].skip && units.indexOf(cands[k].unit) >= 0) ks.push(k);
+        }
+        if (ks.length) {
+          const after = corr >= 0 ? ks.filter(k => k > corr) : [];
+          const k = after.length ? after[0] : ks[0];
+          cur[m.f] = { v: cands[k].v, unit: cands[k].unit };
+          lastUsed = cands[k].last;
+          if (m.f === 'price') {                                                  // "po kili", "za litru", "po komadu", "2 eura kila"
+            const ua = unitAt(toks, lastUsed + 1);
+            if (cands[k].unit === 'eur' && lastUsed + 1 < end && ua && ua.f === 1 && ['kom', 'kg', 'l'].indexOf(ua.u) >= 0) { cur.unit = ua.u; lastUsed++; }
+            else for (let q = m.e; q < end - 1; q++) {
+              if (!/^(po|za|na)$/.test(toks[q].k || '')) continue;
+              const u = unitAt(toks, q + 1);
+              if (u && u.f === 1 && ['kom', 'kg', 'l'].indexOf(u.u) >= 0) { cur.unit = u.u; if (q + 1 > lastUsed) lastUsed = q + 1; break; }
+            }
+          }
+        }
+        for (let q = lastUsed + 1; q < end; q++) pending.push(q);
+        i = end;
+      }
+      finish();
+      const word = k => toks[k].n !== undefined ? toks[k].src : toks[k].o;
+      const out = prods.map(p => {
+        const ws = p.name.slice();
+        while (ws.length && toks[ws[0]].k !== undefined && FILLER.test(toks[ws[0]].k)) ws.shift();
+        while (ws.length && toks[ws[ws.length - 1]].k !== undefined && FILLER.test(toks[ws[ws.length - 1]].k)) ws.pop();
+        let name = ws.map(word).join(' ').slice(0, 40).trim();
+        if (name) name = name.charAt(0).toLocaleUpperCase('hr-HR') + name.slice(1);
+        return {
+          name: name, unit: p.unit,
+          price: p.price ? p.price.v : null,
+          margin: p.margin ? p.margin.v : null, marginUnit: p.margin && p.margin.unit === 'eur' ? 'eur' : 'pct'
+        };
+      });
+      return { products: out, notes: notes };
+    }
+
+    return { parse: parse, parseProducts: parseProducts, splitCross: splitCross, tokenize: tokenize, numbers: numbers };
+  })();
+
+  // ---- Voice input: microphone buttons (browser speech recognition, Croatian) ----
+  const VOICE_LABEL = { spend: 'Mjesečna kupnja', weight: 'Težina ili volumen komada', price: 'Redovna cijena', margin: 'Marža po cjeniku',
+    discount: 'Popust', markup: 'Markup', fixed: 'Fiksna CIP cijena' };
+  const VOICE_UNIT = { eur: '€', pct: '%', kom: 'kom', kg: 'kg', l: 'l' };
+  const clampRange = (r, v) => { r.value = Math.min(Math.max(v, parseFloat(r.min)), parseFloat(r.max)); };
+  const NOTHING = 'Nisam prepoznao nijedan podatak. Reci npr. „redovna cijena sto eura, marža dvadeset posto, popust dva eura“.';
+  const XNOTHING = 'Nisam prepoznao nijedan proizvod. Reci npr. „Coca-Cola, cijena dva eura, marža dvadeset posto“.';
+
+  function clearVoiceMarks() { document.querySelectorAll('.voice-set').forEach(el => el.classList.remove('voice-set')); }
+  const markVoice = el => { el.classList.add('voice-set'); };
+  // any field typed by hand loses its yellow mark (also the product cards that are added later)
+  document.addEventListener('input', e => {
+    if (!e.target || !e.target.classList) return;
+    e.target.classList.remove('voice-set');
+    if (e.target === marginRange) marginInput.classList.remove('voice-set');      // the slider changes the number next to it
+    if (e.target === discountRange) discountInput.classList.remove('voice-set');
+  });
+  const scrollTo = el => el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('voiceToResult').addEventListener('click', () => scrollTo($('priceMsg').style.display === 'block' ? $('priceMsg') : $('sysBlock')));
+  $('xvoiceToResult').addEventListener('click', () => scrollTo($('compBlock').style.display !== 'none' ? $('compBlock') : ($('compPending').style.display === 'block' ? $('compPending') : $('sysBlock'))));
+
+  // Puts the parsed values into the main fields (only the ones that were said) and returns what was set and the warnings.
+  function applyVoice(r) {
+    const f = r.fields, shown = {}, notes = [];
+    const show = (key, v, unit) => { shown[key] = VOICE_LABEL[key] + ' ' + fmtMax(v, 2) + ' ' + VOICE_UNIT[unit]; };
+    if (f.price) { price.value = round(f.price.v, 4); markVoice(price); show('price', f.price.v, 'eur'); }
+    if (f.spend) {
+      let u = f.spend.unit;
+      if (u === 'none') { u = U; notes.push('Za mjesečnu kupnju nisi rekao jedinicu – upisao sam u ' + VOICE_UNIT[u] + '.'); }
+      if (u !== U) setUnit(u);
+      spend.value = round(f.spend.v, 4); markVoice(spend); show('spend', f.spend.v, u);
+    }
+    if (f.weight) {
+      if (U === 'kg' || U === 'l') {
+        weight.value = round(f.weight.v, 4); markVoice(weight);
+        if (f.weight.unit !== 'none' && f.weight.unit !== U) notes.push('Pazi: mjesečna kupnja je u ' + VOICE_UNIT[U] + ', a komad si izgovorio u ' + VOICE_UNIT[f.weight.unit] + '.');
+        show('weight', f.weight.v, f.weight.unit === 'none' ? (U === 'l' ? 'l' : 'kg') : f.weight.unit);
+      } else notes.push('Težinu komada nisam upisao jer mjesečna kupnja nije u kg ili l.');
+    }
+    if (f.margin) {
+      const mode = f.margin.unit === 'eur' ? 'abs' : 'pct';
+      setMode('margin', mode);
+      marginInput.value = round(f.margin.v, 4); markVoice(marginInput); show('margin', f.margin.v, mode === 'abs' ? 'eur' : 'pct');
+      if (mode === 'pct' && f.margin.v >= 100) notes.push('Marža od ' + fmtMax(f.margin.v, 2) + ' % je neobično visoka – provjeri je.');
+    }
+    const cipKeys = ['discount', 'markup', 'fixed'].filter(k => f[k]).sort((a, b) => f[a].at - f[b].at);
+    if (cipKeys.length) {
+      const k = cipKeys[cipKeys.length - 1];
+      if (cipKeys.length > 1) notes.push('Rekao si više načina zadavanja CIP cijene – uzeo sam zadnji: ' + VOICE_LABEL[k] + '.');
+      if (k === 'discount') {
+        setCip('discount');
+        const mode = f.discount.unit === 'pct' ? 'pct' : f.discount.unit === 'eur' ? 'abs' : F.discount.mode;
+        if (f.discount.unit === 'none') notes.push('Za popust nisi rekao eura ili posto – upisao sam u ' + (mode === 'pct' ? '%' : '€') + '.');
+        setMode('discount', mode);
+        discountInput.value = round(f.discount.v, 4); markVoice(discountInput); show('discount', f.discount.v, mode === 'pct' ? 'pct' : 'eur');
+      } else if (k === 'markup') {
+        setCip('markup'); markupInput.value = round(f.markup.v, 4); markVoice(markupInput); show('markup', f.markup.v, 'pct');
+      } else {
+        setCip('fixed'); fixedInput.value = round(f.fixed.v, 4); markVoice(fixedInput); show('fixed', f.fixed.v, 'eur');
+      }
+    }
+    configureField('margin'); configureField('discount');
+    clampRange(marginRange, parseFloat(marginInput.value) || 0);
+    clampRange(discountRange, parseFloat(discountInput.value) || 0);
+    r.notes.forEach(n => {
+      if (n.type === 'ignored') notes.push('CIP maržu kalkulator računa sam – za CIP cijenu reci popust, markup ili CIP cijenu.');
+      if (n.type === 'nonum') notes.push('Za „' + VOICE_LABEL[n.f] + '“ nisam čuo broj.');
+      if (n.type === 'loose') notes.push('Nisam znao kamo upisati: ' + n.list.map(c => fmtMax(c.v, 2) + (c.unit !== 'none' ? ' ' + VOICE_UNIT[c.unit] : '')).join(', ') + '.');
+    });
+    calc();
+    return { done: ['spend', 'weight', 'price', 'margin', 'discount', 'markup', 'fixed'].filter(k => shown[k]).map(k => shown[k]), notes: notes };
+  }
+
+  // Puts spoken Cross Sale products into the product cards. A product whose name is already on a card updates
+  // that card; otherwise the first empty card is used, or a new card is added (at most MAXP).
+  function applyProducts(r) {
+    const done = [], notes = [];
+    const isEmpty = p => p.name.value.trim() === '' && p.price.value === '' && p.margin.value === '';
+    const key = t => t.toLocaleLowerCase('hr-HR').replace(/[^0-9a-zčćžšđ]/g, '');   // "Coca-Cola" = "coca cola"
+    let skipped = 0;
+    r.products.forEach(sp => {
+      let p = sp.name ? prods.find(q => key(q.name.value) !== '' && key(q.name.value) === key(sp.name)) : null;
+      if (!p) p = prods.find(isEmpty);
+      if (!p) { if (prods.length >= MAXP) { skipped++; return; } addProd(false); p = prods[prods.length - 1]; }
+      if (sp.name && p.name.value.trim() === '') { p.name.value = sp.name; markVoice(p.name); }
+      if (sp.unit) prodSetUnit(p, sp.unit);
+      if (sp.price !== null) { p.price.value = round(sp.price, 4); markVoice(p.price); }
+      if (sp.margin !== null) {
+        prodSetMode(p, sp.marginUnit === 'eur' ? 'abs' : 'pct');
+        p.margin.value = round(sp.margin, 4); markVoice(p.margin);
+        if (sp.marginUnit !== 'eur' && sp.margin >= 100) notes.push('Marža od ' + fmtMax(sp.margin, 2) + ' % je neobično visoka – provjeri je.');
+      }
+      const label = p.title.textContent + (p.name.value.trim() ? ' (' + p.name.value.trim() + ')' : '');
+      const bits = [];
+      if (sp.price !== null) bits.push('cijena ' + fmtMax(sp.price, 2) + ' €/' + UNIT_LABEL[p.u]);
+      if (sp.margin !== null) bits.push('marža ' + fmtMax(sp.margin, 2) + (sp.marginUnit === 'eur' ? ' €' : ' %'));
+      done.push(label + ': ' + bits.join(', '));
+      if (p.price.value === '') notes.push('Za ' + label + ' nisam čuo cijenu.');
+      if (p.margin.value === '') notes.push('Za ' + label + ' nisam čuo maržu.');
+    });
+    if (skipped) notes.push('Najviše ' + MAXP + ' proizvoda – ' + skipped + (skipped === 1 ? ' proizvod nisam upisao.' : ' proizvoda nisam upisao.'));
+    calc();
+    return { done: done, notes: notes };
+  }
+
+  function showVoice(px, heard, main, prod) {
+    const el = id => $(px + id);
+    const notes = (main ? main.notes : []).concat(prod ? prod.notes : []);
+    const any = !!((main && main.done.length) || (prod && prod.done.length));
+    if (!any) notes.push(px === 'x' ? XNOTHING : NOTHING);
+    el('voiceOut').style.display = '';
+    el('voiceHeard').textContent = heard ? 'Čuo sam: „' + heard + '“' : '';
+    el('voiceSet').textContent = main && main.done.length ? 'Upisao sam: ' + main.done.join(', ') + '.' : '';
+    el('voiceSet').style.display = main && main.done.length ? '' : 'none';
+    el('voiceProd').textContent = prod && prod.done.length ? (px === 'x' ? 'Upisao sam: ' : 'Cross Sale – ') + prod.done.join('; ') + '.' : '';
+    el('voiceProd').style.display = prod && prod.done.length ? '' : 'none';
+    const ul = el('voiceNotes');
+    ul.textContent = '';
+    notes.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+    el('voiceCheck').style.display = any ? '' : 'none';
+    el('voiceToResult').style.display = any ? '' : 'none';
+  }
+
+  (function setupVoice() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      $('voiceBtn').style.display = 'none'; $('voiceHint').style.display = 'none'; $('voiceNoSupport').style.display = '';
+      $('xvoiceBox').style.display = 'none';
+      return;
+    }
+    const ERR = {
+      'not-allowed': 'Preglednik nema dopuštenje za mikrofon. Dopusti mikrofon za ovu stranicu u postavkama preglednika pa pokušaj ponovno.',
+      'service-not-allowed': 'Preglednik nema dopuštenje za mikrofon. Dopusti mikrofon za ovu stranicu u postavkama preglednika pa pokušaj ponovno.',
+      'no-speech': 'Nisam ništa čuo. Dodirni gumb i govori odmah nakon toga.',
+      'audio-capture': 'Mikrofon nije pronađen ili ga koristi druga aplikacija.',
+      'network': 'Glasovni unos treba internetsku vezu. Provjeri vezu ili upiši podatke ručno.',
+      'language-not-supported': 'Ovaj preglednik ne podržava prepoznavanje hrvatskog govora. Upiši podatke ručno.'
+    };
+    const FAIL = 'Glasovni unos nije uspio. Pokušaj ponovno ili upiši podatke ručno.';
+    let active = null;   // only one microphone at a time
+    function voiceButton(btn, status, idleLabel, onText) {
+      let rec = null, listening = false, starting = false, finalText = '', lastInterim = '', failed = false, handled = false, guard = null;
+      const idle = () => { listening = false; starting = false; if (active === rec) active = null; btn.textContent = idleLabel; btn.classList.remove('listening'); };
+      // runs once per recording: when the browser ends it, or 2,5 s after "Zaustavi" if the browser never reports the end
+      function finish() {
+        clearTimeout(guard);
+        if (handled) return;
+        handled = true;
+        idle();
+        if (failed) return;
+        if (!finalText) finalText = lastInterim;   // stopped before the browser marked the text as final
+        if (!finalText) { status.textContent = ERR['no-speech']; return; }
+        status.textContent = '';
+        onText(finalText);
+      }
+      btn.addEventListener('click', () => {
+        if (listening && rec) { try { rec.stop(); } catch (e) { /* already stopping */ } clearTimeout(guard); guard = setTimeout(finish, 2500); return; }
+        if (starting) return;                                  // a second tap while the microphone is still opening
+        if (active) { try { active.stop(); } catch (e) { /* already stopped */ } return; }   // the other button is listening
+        const me = rec = new SR();                              // events of an older recording are ignored
+        rec.lang = 'hr-HR'; rec.continuous = false; rec.interimResults = true; rec.maxAlternatives = 1;
+        finalText = ''; lastInterim = ''; failed = false; handled = false; clearTimeout(guard);
+        rec.onstart = () => { if (me !== rec) return; starting = false; listening = true; btn.textContent = '■ Zaustavi'; btn.classList.add('listening'); status.textContent = 'Slušam… izgovori podatke.'; };
+        rec.onresult = e => {
+          if (me !== rec) return;
+          let fin = '', interim = '';
+          for (let i = 0; i < e.results.length; i++) {
+            const t = ((e.results[i] && e.results[i][0]) || {}).transcript || '';
+            if (e.results[i].isFinal) fin += t + ' '; else interim += t + ' ';
+          }
+          finalText = fin.trim(); lastInterim = interim.trim();
+          status.textContent = interim.trim() ? 'Čujem: ' + (finalText + ' ' + interim).trim() : 'Slušam… izgovori podatke.';
+        };
+        rec.onerror = e => { if (me !== rec) return; failed = true; handled = true; clearTimeout(guard); idle(); status.textContent = ERR[e.error] || FAIL; };
+        rec.onend = () => { if (me === rec) finish(); };
+        starting = true; active = rec;
+        try { rec.start(); } catch (err) { failed = true; handled = true; idle(); status.textContent = FAIL; }
+      });
+    }
+    // Main button: everything after "Cross Sale" / "drugi proizvod" goes to the product cards.
+    voiceButton($('voiceBtn'), $('voiceStatus'), '🎤 Izgovori podatke', text => {
+      clearVoiceMarks();
+      const parts = VX.splitCross(text);
+      const main = applyVoice(VX.parse(parts.main));
+      const prod = parts.cross ? applyProducts(VX.parseProducts(parts.cross)) : null;
+      showVoice('', text, main, prod);
+    });
+    voiceButton($('xvoiceBtn'), $('xvoiceStatus'), '🎤 Izgovori proizvode', text => {
+      clearVoiceMarks();
+      showVoice('x', text, null, applyProducts(VX.parseProducts(text)));
+    });
+  })();
 
   // Export: the browser print dialog saves the page as PDF. Details are opened and empty product cards hidden for the printout.
   let detailsWasOpen = false;
