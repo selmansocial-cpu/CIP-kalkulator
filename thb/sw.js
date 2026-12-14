@@ -1,6 +1,6 @@
 // THB ⇄ EUR service worker: cache-first app shell so the app opens with no connection.
 // Bump VERSION whenever any file changes so phones pick up the new build.
-const VERSION = 'thb-eur-v1.0.0';
+const VERSION = 'thb-eur-v1.0.1';
 const CORE = [
   './',
   './index.html',
@@ -42,14 +42,16 @@ self.addEventListener('fetch', (e) => {
 
   if (req.mode === 'navigate') {
     // Serve the cached page instantly; refresh the cached copy in the background.
+    // Background refresh registered synchronously (Safari is strict about late waitUntil calls).
+    const net = fetch(req).then(async (res) => {
+      if (res && res.ok) await (await caches.open(VERSION)).put('./index.html', res.clone());
+      return res;
+    }).catch(() => null);
+    e.waitUntil(net);
     e.respondWith((async () => {
       const c = await caches.open(VERSION);
       const hit = (await c.match('./index.html')) || (await c.match('./'));
-      const net = fetch(req).then((res) => {
-        if (res && res.ok) c.put('./index.html', res.clone());
-        return res;
-      }).catch(() => null);
-      if (hit) { e.waitUntil(net); return hit; }
+      if (hit) return hit;
       return (await net) || new Response('<h1>Offline</h1><p>Open the app once while online.</p>', { status: 503, headers: { 'Content-Type': 'text/html' } });
     })());
     return;

@@ -27,11 +27,12 @@
 <link rel="apple-touch-startup-image" href="splash/splash-828x1792.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
 <link rel="apple-touch-startup-image" href="splash/splash-750x1334.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
 <style>
-:root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--key:#fff;--keyp:#d1d1d6;--ink:#000;--sub:#6c6c70;--line:#e5e5ea;--acc:#e2410f;--accbg:#ff4a1c;--eur:#1d3fbf;--ok:#248a3d;--warn:#b25000;--shadow:0 1px 0 rgba(0,0,0,.06);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--key:#2c2c2e;--keyp:#545458;--ink:#fff;--sub:#98989f;--line:#38383a;--acc:#ff6a3d;--eur:#7d97ff;--ok:#30d158;--warn:#ffb340;--shadow:none}}
+:root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--key:#fff;--keyp:#d1d1d6;--ink:#000;--sub:#6c6c70;--line:#e5e5ea;--acc:#e2410f;--accbg:#ff4a1c;--eur:#1d3fbf;--ok:#248a3d;--warn:#b25000;--shadow:0 1px 0 rgba(0,0,0,.06);--sbar:#ff4a1c;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--key:#2c2c2e;--keyp:#545458;--ink:#fff;--sub:#98989f;--line:#38383a;--acc:#ff6a3d;--eur:#7d97ff;--ok:#30d158;--warn:#ffb340;--shadow:none;--sbar:#000}}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overscroll-behavior:none}
-body{font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-text-size-adjust:100%}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overscroll-behavior:none;touch-action:manipulation}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:var(--st);background:var(--sbar);z-index:20;pointer-events:none}
+body{font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
 button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .num{font-variant-numeric:tabular-nums}
@@ -116,8 +117,8 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 </style>
 <section class="rate" aria-label="Exchange rate">
   <div>
-    <b class="num" id="rateMain">1 EUR = 36.745 THB</b>
-    <small id="rateSub">ECB reference · 11 Dec 2026</small>
+    <b class="num" id="rateMain">1 EUR = 36.628 THB</b>
+    <small id="rateSub">ECB reference · 14 Dec 2026</small>
   </div>
   <button class="rf" id="refresh" aria-label="Refresh exchange rate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
 </section>
@@ -185,10 +186,10 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 
     <h3>Exchange rate in use</h3>
     <div class="grp num">
-      <div class="li"><span>1 EUR</span><span id="dRate">36.745 THB</span></div>
+      <div class="li"><span>1 EUR</span><span id="dRate">36.628 THB</span></div>
       <div class="li"><span>1 THB</span><span id="dInv">€0.0272</span></div>
       <div class="li"><span>Source</span><span id="dSrc">ECB</span></div>
-      <div class="li"><span>Rate date</span><span id="dDate">11 Dec 2026</span></div>
+      <div class="li"><span>Rate date</span><span id="dDate">14 Dec 2026</span></div>
       <div class="li"><span>Last checked</span><span id="dChecked">Never</span></div>
       <div class="li"><span>Connection</span><span id="dConn">Online</span></div>
       <div class="li"><span>Offline mode</span><span id="dOff">Checking…</span></div>
@@ -211,26 +212,26 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
     <h3>Fastest access</h3>
     <div class="txt"><ul>
       <li>Drag the icon into your <b>Dock</b> so it is one tap from any Home Screen page.</li>
-      <li>Web apps can't have real iOS widgets. For a widget, Lock Screen, Back Tap or Action Button shortcut, build one in the <b>Shortcuts</b> app: <i>Ask for Input</i> (Number) → <i>Calculate</i> “Provided Input ÷ <span id="scRate">36.745</span>” → <i>Show Result</i>. It works offline but uses that fixed rate, so update the number if the rate moves.</li>
+      <li>Web apps can't have real iOS widgets. For a widget, Lock Screen, Back Tap or Action Button shortcut, build one in the <b>Shortcuts</b> app: <i>Ask for Input</i> (Number) → <i>Calculate</i> “Provided Input ÷ <span id="scRate">36.628</span>” → <i>Show Result</i>. It works offline but uses that fixed rate, so update the number if the rate moves.</li>
       <li>Then add the Shortcuts widget to your Home Screen, or assign the shortcut under Settings → Accessibility → Touch → Back Tap.</li>
     </ul></div>
 
     <h3>How offline works</h3>
-    <div class="txt"><p>All app files are cached on your phone and every calculation runs on the device. The last successfully downloaded rate is saved locally and used whenever there is no connection. The calculator never waits for the network.</p><p>If no rate has ever been downloaded, the app falls back to a built-in rate: <b>ECB, 11 Dec 2026: 1 EUR = 36.745 THB</b>.</p></div>
+    <div class="txt"><p>All app files are cached on your phone and every calculation runs on the device. The last successfully downloaded rate is saved locally and used whenever there is no connection. The calculator never waits for the network.</p><p>If no rate has ever been downloaded, the app falls back to a built-in rate: <b>ECB, 14 Dec 2026: 1 EUR = 36.628 THB</b>.</p></div>
     <p style="text-align:center;font-size:12px;color:var(--sub);margin:16px 0 0">Version <span id="ver"></span> · Rates: ECB via Frankfurter API</p>
   </div>
 </div>
 
 <script>
 {
-const VERSION='1.0.0';
-// Built-in fallback: ECB euro foreign exchange reference rate, published for 11 Dec 2026.
-const SEED={rate:36.745,date:'2026-12-11',fetchedAt:null,source:'ECB (built-in)',ecb:true,builtin:true};
+const VERSION='1.0.1';
+// Built-in fallback: ECB euro foreign exchange reference rate, published for 14 Dec 2026.
+const SEED={rate:36.628,date:'2026-12-14',fetchedAt:null,source:'ECB (built-in)',ecb:true,builtin:true};
 const SOURCES=[
   {name:'ECB via Frankfurter',ecb:true,url:'https://api.frankfurter.dev/v1/latest?base=EUR&symbols=THB',parse:d=>({rate:d&&d.rates&&d.rates.THB,date:d&&d.date})},
   {name:'ECB via Frankfurter',ecb:true,url:'https://api.frankfurter.app/latest?from=EUR&to=THB',parse:d=>({rate:d&&d.rates&&d.rates.THB,date:d&&d.date})},
   {name:'Market rate (currency-api)',ecb:false,url:'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/eur.min.json',parse:d=>({rate:d&&d.eur&&d.eur.thb,date:d&&d.date})},
-  {name:'Market rate (currency-api)',ecb:false,url:'https://latest.currency-api.pages.dev/v1/currencies/eur.min.json',parse:d=>({rate:d&&d.eur&&d.eur.thb,date:d&&d.date})}
+  {name:'Market rate (currency-api)',ecb:false,url:'https://latest.currency-api.pages.dev/v1/currencies/eur.json',parse:d=>({rate:d&&d.eur&&d.eur.thb,date:d&&d.date})}
 ];
 const K_RATE='thbeur.rate.v1',K_STATE='thbeur.state.v1',K_BAN='thbeur.banner.v1';
 const STALE_MS=3*3600e3;
@@ -260,7 +261,6 @@ function showRaw(raw){
 const amount=()=>{const n=Number(S.raw||'0');return isFinite(n)?n:0};
 // All maths local. Round once, at display time, to whole cents/satang.
 const conv=(n,from)=>from==='THB'?n/R.rate:n*R.rate;
-const money=(n,c)=>(c==='EUR'?'€':'')+nf(2).format(n)+(c==='THB'?' ฿':'');
 function ymd(s){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]):null}
 const dayFmt=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'});
 const timeFmt=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'});
